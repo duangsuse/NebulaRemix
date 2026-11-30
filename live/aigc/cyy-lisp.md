@@ -1,30 +1,31 @@
 
 ## cyy vs hito
 
-- 都支持【FBMH-PECK方法论】（FuOP模块化无this、BOP面向断点编程、Markdown-OP 交互式笔记本编程、HOLP列表响应处理）
+- 都支持【FBMH-PECK方法论】（FuOP元编程无this模块化、BOP面向断点编程、Markdown-OP 交互式笔记本编程、HOLP列表响应处理）
 - **三门语言只是三个 viewer 吗？** 不涉及API差距的【纯函数和数据处理】上，有类型就可100%转换，没有的让AI补。只保证运行和测试绿，不保证 **tweak交互、快照读档、类型安全** 等工程化。
 - 在响应式UX与API跨端能力上表现一致，但cyy的断点、多页应用调试和 GTK/QML 支持更完善，更适合 REPL oneliner
-  - cyy 的次要生态只有 lua, Haxe
-  - 未来，只有cyy会更原生的支持 ps1 C#, Amber.sh+AHK，甚至可集成 scratch3-extension->Leopard热重载，集成 <Shadertoy.com> 小游戏流 (`npm tstl coffee-ahk js2coffee`)
+  - cyy 的次要生态只专注于 lua, Haxe
+  - 未来，也只有cyy会更原生的支持 ps1 C#, Amber.sh+AHK，甚至可集成 scratch3-extension->Leopard热重载，集成 <Shadertoy.com> 小游戏流 (`npm tstl coffee-ahk js2coffee`)
+  - LOSN 更接近一个去掉bash语序，用Lisp词法JS语意的 hito/h2js 弱化版，只检查nullish和I[msft]
 - 细节：
   - hito可以与 cyy2Haxe(--jvm,php mostly) 之外的非脚本目标互相转译，比如 Moonbit.wasm 或仓颉生态，而且包揽h2js等运行时依赖和打包，会区分 Row_/Ro/RoLit 深度冻结而不只是 `Any/NO/ItNeverDup`
   - 【可变令牌退化】不限于集合类：返回不写明 Box_(1)._ 都退化为Box，._ `Δ` 只可读取1次/可lateinit。令牌资源仅 inc-never 可移动 `Builders_,cue,chanBuf`，`never(never.target=[0])?.(u=>u+1)` 可允许filtmap原地写入 ——但更推荐类似DOM列表节点池的构造器复用，甚至SoA宏
 
 
-HOLP兼容编程语言|cyy (直观像 kt,ESM)|hito (bash,py,Go)|LOSN (lisp,ES6)
+HOLP兼容编程语言|cyy (直观像 kt, ESM.run)|hito (bash,py,Go)|LOSN (lisp,ES6)
 -|-|-|-
-场景和哲学|活进程时移调试、pyjs单框架双兼容、Agent可协作、母语编程教育(autofix/参考Hazel)|通用编程、工程化/转译器、C/Cosmolibc/Goose语言免费融合，zipapp/redbean H5打包|P5.js/GDScript热重载、零样板RPC、Feetless应用平台的编程模型
-调用词法风格|点号.(并列调用)和ABAB函数签名|可自动转bash -kebab风格、强制AABB函数签名|如 `pid.(parent)..(kill 9)`，管道和方法并存
-def和排版|`F.n2.{}; f.{\(A B)> ..}` <br>强调函数签名处0缩进|`f [-2] {}; F.n2:` 强调单参/单块参的绝对优先、文化中立性|简化hito的 `[-A-B]>` 与命令式 `def 新类型()`
-视觉边界感的打磨|`~> ⌐> === --- - ..{} .{} \(2)>`|`[-A-B 0 1 ~>""] [{sig1}] {-k v} -op()() on"": .: It类型  when句 :. ::req` 支持缩进或花括号，不可自由压行|`[-A 0 -B 1]> [].() .{}` **无分词能力。空格不可随意**
-集合类检查/lityper|只默认 `[].(inc"")` 带类型冻结<br>拟态匹等，不是"首插"检查|深度冻结区分 `RoLit,Ro,Row_` 并提供构造期可变、FnHop遮盖性可变|不区分冻结且允许无类型[]{}，有[].{}.{}.inc造匿名原型的[{}]
-类型检查|渐进，有TypedArray(inc 0xb1..)和泛型 `[A B Pair$2]`|强制，类型推理，需标注数值宽度+枚举穷尽+transfer/never(obj.k2DEL_)线程和可变性独占|只检查nullish
+场景和哲学|活进程时移调试、pyjs单框架双兼容、Agent可协作、母语编程教育(autofix/参考Hazel,SnS)|通用编程、工程化/转译器、C/Cosmolibc/Goose语言免费融合，zipapp/redbean H5打包|P5.js/GDScript热重载、零样板RPC、Feetless应用平台的Runtime模型
+调用词法风格|点号.(并列调用)和ABAB函数签名|可自动转bash -kebab风格、强制AABB方括号函数签名|如 `pid.(parent)..(kill 9)`，管道和方法并存，`?.{} .{}` 来区分it/u
+def和排版|`F.n2.{}; f.{\(A B)> ..}` <br>强调函数签名处0缩进，~> ⌐> 打底|`f [-2] {}; F.n2.[[0 ""]]():` 强调单参/单块参的绝对优先、文化中立性|简化hito的 `[- A - B] {}` 与命令式 `def 新类型()`
+视觉边界感的打磨|`~> ⌐> === --- - ..{} .{} \(2)>`|`[-A-B 0 1 ~>""] [{sig1}] {-k v} -op()() on"": .: It类型  when句 :. ::req` 支持缩进或花括号，不可自由压行|`[- A 0 - B 1]> [].() {- x 1}` **无分词能力。空格不可随意**
+集合类检查/lityper|只默认 `[].(inc"")` 带类型冻结<br>拟态匹等，不是"首插"检查|深度冻结区分 `RoLit,Ro,Row_` 并提供构造期可变、FnHop遮盖时可变性|不区分冻结且允许无类型[]{}，有[].{}.{}.inc造匿名原型的[{}]
+类型检查|渐进，有TypedArray(inc 0xb1..)和泛型 `[A B Pair$2]`|强制，类型推理，需标注数值宽度+枚举穷尽+transfer/never(obj.k2DEL_)线程和可变性独占|只检查nullish和类型名
 类型理解|强制I[msft]命名，支持类型会意（最简字面即类型）|强制I[msft]命名，预定义sikfane类型会意|只要求后缀 '_' 语义化，不检查 ._priv
 接口树|传统Kotlin风格OOP，I[msft]标注|Go风格接口，两个顶类型，底类型是 `WorkerSTOP`|Duck typing +enum+多态
 数值塔|0x1248CDef，通用.Or("panic")<br>利用错误消息(fstr元组)读取硬字符串，安全分类异常|0x1248CDef+`"\f\u404e (U8ErrDeF)`<br>8个HTTP码分组异常，**可重试有分类**。错处退化为Or{替或抛}+判定tag|纯JSON，靠宿主的Long或Double，错处同cyy，**区分{/,%/}浮除整除**
 状态管理<br>封送+响应式|JSONw@\t, isMounterAB响应式深赋值|cyy有的+ **ItAte{Deeper,Both} 的 serde Visitor**，序列化含BSIJCZ,BDFL快速封送、可空验证, ItNeverDup, FnHop遮盖表配合深拷贝|JSONw@\t、**带跨端引用编号化(FnHo)**、ret2json挂起、tweak DSL的预设面板
 元编程|让函数类似 `innerHTML,outer(.lit)`，有CLI，well-known `dunderXXX, js/java Proxy`|`Ctrl[SNOWL]` 元方法、TDDgc Quine__ 测试期首次 eval "" 即缓存，能支持eDSL循环展开、接口bindgen生成(`go generate`)|有htmb DSL `[+div [+a#id {href (- sig1 "")}]]`，含有表达式外新变量绑定
-m_oo0nBits一等微分|有.Bits，有Up-Uh-Um|都有|inc可对应2D点/动量/框，可根据oo.dt丢帧迈进。UV-UW-PV规范sdf
+m_oo0nBits一等微分|有.Bits，有Up-Uh-Um|都有|inc可对应2D点/动量/框，可根据oo.dt丢帧迈进。UV-UW-bg-PV规范sdf
 Logo文创符号|叉腰柴犬，`?. \(^_^)> \\("_"){λ. } <"[*-+]/` 的第一个|太极图，融合梅花和黄鹂，同样圆形|Feetless Logo，彩虹色sdf做底
 
 补充：
@@ -33,7 +34,7 @@ Logo文创符号|叉腰柴犬，`?. \(^_^)> \\("_"){λ. } <"[*-+]/` 的第一个
 - .: 只出现在类型名列表之前，:. 只出现在被匹配主体之后，case效仿cyy的 (u>0)? "eq"? 但可选缩进，【对仗作为记忆法】
 - `inc(0, oo(a)) == inc.[0:len(a)], inc.at_([0, a.length])` ，切片均是py风格。
 - Bits: `n.一() == -n, NO.一() = ON, Bits.十(Bits.pos(-8,b),it)==(b<<8)|it, .Xfer=&, .Xor(n)=~n, .uint(8)=2**8-1` 也包括 `Sum=(A@B,einsum) inc(1,10)(x).一()` 这些物理逻辑计算
-
+- Unicode 使用：支持表情索引类型/文档，支持可隐藏的花括号、AI函数易搜符/薄记隐写码。 FnHop 支持保存preset+预览变更范围截图
 
 
 
@@ -51,18 +52,20 @@ bash并列调用、JSON加模板内插、管道/中缀/调用链、【认假为�
 
 |解析位置|圆|方|花括号
 |-|-|-|-|
-[-]语句级|并列调用。还支持ES6 str多行模板调用与 `$(1 x y + 2c)` 并列多项式|void并列调用。返回非NO有lint警告，可 `[range 10].each.{}`|{v v1} 声明重赋值和 `{->o {k v} ->u{k it}}` 赋值
+[-]语句级|并列调用。还支持ES6 str多行模板调用与 `$(1 x y + 2c)` 并列多项式|IIFE函数值，Excel式重构 `[- n 10]> [range 10].each.{}`|{v v1} 可变声明和 `{->o {k v} ->u{k it}}` 赋值
 .调用链|同上，支持 `o.op "s"; exit` 行首单调用免括号。 `(o.op≠o.(op))`|js .at()下标，`a.[-> 0 ""]` 即赋值。|追加块参数，如 `e.(!!on "end").{it.eventType}; e.!!click.{}`
-参数-值|同上，用于分组。`([-x]>x) 1` 是语句|数组，支持 `[{A 1 B "2"}].{3 "4"}` 表头表列模式，共用匿名proto|字典，支持多项 `{k v}; {- k v}`，写 `{- A - B}` 变量模板与 `{- [B] "v"}` 生成键名(B=NO则无此键)
+参数-值|同上，用于分组。`([- x]> x) 1` 是语句|数组，支持 `[{A 1 B "2"}].{3 "4"}` 表头表列模式，共用匿名proto|字典，支持多项 `{k v}; {- k v}`，写 `{- A - B}` 变量模板与 `{- [B] "v"}` 生成键名(B=NO则无此键)
 
 
 ## 语法作为工具包和Tweak
 
-LOSN的【五值论】，更确的说，是【五值七字面:橙点色路单择按】—— 类似bash的工具生态，LOSN 将语法糖作为一等公民
+LOSN的【五值论】，更确的说，是【五值八字面:橙点色路单择钮页】—— 类似bash的工具生态，LOSN 将语法糖作为一等公民
 
-橙点色路单，点乘（1 x y+.5x多项式）、 #66ccff #(200 1. .7) 六位颜色点、 ./a.txt ../xx  /~res/{pkg_res} /~/{xdg-home} 文件索引、//dummyjson.com/users/?${{limit 5}} 网页表单
+橙点色路，点乘（1 x y+.5x多项式）、 #66ccff #(200 1. .7) 六位颜色点、 ./a.txt ../xx  /~res/{pkg_res} /~/{xdg-home} 文件索引、//dummyjson.com/users/?${{limit 5}} 网页表单
 
-单择按，(==ENUM==) 单选下拉 + `m .04A = (m.[3].A)` 前导零=单行Excel，JS的标准RegExp字面，(==btn==) 一个编辑期全局按钮
+单择钮页，#@自带按钮的选区/==行号书签=选区转文件==/@# f(==ENUM==) 单选下拉 + `m .04A = (m.[3].A)` 前导零=单行Excel，JS的标准RegExp字面，onLMB(==div1==) 一个编辑期全局按钮。 页，htmb [+div [+p{}]] 折叠的元素
+
+#@1 @#> 怎样改， set fn{}， row 💬.. ，三段重选人重测， 四语法堆栈互转解耦合
 
 时移调试：暂时只有 `(CPU渲染,Xwayland,Xpra)+{criu,AHK}+BPFsnoop编辑可重放` 两种实现，fork快照不能用于原生UI，criu不能给H5调试。
 
@@ -75,7 +78,7 @@ LOSN的【五值论】，更确的说，是【五值七字面:橙点色路单择
 
 BELT, 类似于LEGB但为代码重构和move优化，也就是 Builtin, Env, Lowercase([^A-Z]) or Titlecase
 
-—— 小写自由变量，默认就是u参数上的键名（如果u存在），所以不要写 this, self, super
+—— 小写自由变量，默认就是u参数上的键名（如果u存在），所以不要写 this, self, super 。例外： imp,req(全局), it,that (头两个参数) 
 
 `u.xx=u参数键, (req.sys.argv, imp.xx)=全局键, .xx=非局部, xx=非局部或u键, Xx=非局部或全局`
 
@@ -116,6 +119,8 @@ JSON读进来，`k:true false` 永远映射为 k_。如果访问到为null或不
 
 所有编程语言里print一律封装为 w@, w=, w- 里最靠前的语法，尽量能写参数前/不打断调用链。
 
+类名通配符有完整解释：Im抽象类 Imp开放继承 Is多状态enum If多态键 It接口。
+
 均按 JSONw@\t 协议设计类型检查：
 
 - 只允许包含>1项的{}[]。只有1项的[x]是以 {"":[x]} 兼容。一般 [0],[{}].. 为类型化的空数组
@@ -141,7 +146,7 @@ Vars.spy.d[DTFM] 中的dd=dbgDisp和 `w@` 类似，但显示像F12 dir()，另�
 
 ### HL3
 
-【逻辑小分队?.{}, isntOrBothLoop】
+【逻辑链式分配?.{}, isntOrBothLoop】
 
 `it?.{u}, js?.(u=>u)` 可以出四大任务：each并返回自身(obj;v;k,v;i,x都支持)+mapNotNO(额外支持对FnHo信号)+firstIndex (**函数体字面上** 有 `OK(is|isnt()` 时)。
 
@@ -185,7 +190,7 @@ LOSN示例 `- a1 [].(inc "").made.{ inc u "hi"; inc u "there" }` 通用于这些
 
 以左边的items为准，如果 .ID1 (key id..) 在右侧重复出现，就只记住旧索引。最后调用 `old.varI((xi,rm_i)=>is.number(i)? (更新dom顺序,old[i]) : f(xi) )`
 
-以左边type为准，比如从{Duck:{}}变{Cat:{}}，或变null，就调用 `old.varT((x,k,ty)=>  (ty[k]??=ty[k](x), 更新dom替换, isMounterAB(ty[k], x), ty[k].op())`
+以左边type为准，比如从{Duck:{}}变{Cat:{}}，或变null，就调用 `old.varT((x,k,ty)=>  (ty[k]??=ty[k](x), 更新dom替换, isMounterAB(ty[k], x), ty[k].op())`。 isMounterAB 可配合 IAB/IAD (ItAteBoth)
 
 .ID1 在大部分对象上有效
 
@@ -199,9 +204,10 @@ HOLP的顶类型之一，Row也包含 ID0（绝对路径/[CPU.foreign已共享�
 
 【FBMH-PECK方法论】很大，可以从这九个点开始学。
 
-`?. \(^_^)> \\("_"){λ. } <"[*-+]/`
+>`?. \(^_^)> \\("_"){λ. } <"[*-+]/`
+Tyemp Vonhon local-cute
 
-批曰：以一事悟易实，知拾移吾全取。 Tyemp Vonhon local-cute
+批曰：以一事悟易实，知拾移吾全取。 
 
 `?. \(^_^)> 代表cyy的交互式执行与HOLP问号，\\("_") 象征 Or("runCatching") λ. 的失败返回空，<"[*-+]/ 与cyy招手方向对仗`，它由LOSN的 PahQL PEG 元字符组成，是其元语言。
 
@@ -209,7 +215,7 @@ HOLP的顶类型之一，Row也包含 ID0（绝对路径/[CPU.foreign已共享�
 
 【甜网红】Tyemp Vonhon local-cute: .Ty u imp, F FnHo ON, NO Or OK^ .cue释放队列(放置于 Or("").{})
 
-**I[msft] KNAAS + FLIP/BLIP/BELT/DOTT**
+**I[msft] DOTT KNAAS + FLIP/BLIP/BELT**
 
 类名通配符有完整解释：Im抽象类 Imp开放继承 Is多状态enum If多态键 It接口。
 
@@ -218,11 +224,11 @@ HOLP的顶类型之一，Row也包含 ID0（绝对路径/[CPU.foreign已共享�
 此外，全下划线和kt一样禁用。函数和变量如 'sym!' 结尾视为 sym_
 
 - Filtered List ID_lit Putback, arr.varI 的策略，同时也象征 First, Last, Inv, Play 列表动画。未来可支持PinPut列表排序
-- BigBrace & Literals Incremental Parsing 对字面和函数级，有专门的端到端热重载
+- BLIP, [BiBrace & Literals Incremental Parsing] + [Batteries-included Loader in PID] ！ 对字面和函数级，有专门的端到端热重载，支持 HashlineUNIQ 不重复字面量监听+autofix
 - BELT Builtin, Env(.any), Lowercase(u.var) or Titlecase(imp.var) 的词法作用域，对标LEGB。非大写变量名默认在u参数上查
 - 让几乎所有对象（如类名static、XML、文件存储）支持动态DOT.键值，并可用.T快速查询原型，原型.T可访问【函数表反射】
 
-**Ctrl[SNOWL] /.varGITES/**
+**Ctrl[SNOWL] GeLtER十一Xノ**
 
 SNOWL 代表 Save New Open(isMounterAB) Word免引号 LitStr安全模板。
 
@@ -231,7 +237,7 @@ SNOWL 代表 Save New Open(isMounterAB) Word免引号 LitStr安全模板。
 - .varG 支持 -msTime,+len,行缓冲 (短的分隔符/bufSize/时间片)
 - 字典UI通过K,V的for模板和Join21.kv绑定为值
 
-**"GeLtER十一Xノ 0x1248CDEF-U8ErrDeF"** 
+**"/.varGITES/ 0x1248CDEF-U8ErrDeF"** 
 
 代表所有数值和逻辑计算、数位宽度、主要错误分类
 
@@ -248,9 +254,11 @@ Row1~3 D1~D4 (F)n0~n5免前缀 实现了 kotlin.Pair 和vec3这些列表广播�
 
 比如： Join21(fAB, fx, ()=>0) 、B=numA?.(FnFlip(怎么+1往返))，FnHop则用于临时写配置，或增加 `{get_v,let_v, if404}`
 
-FnFlip 如 "tidy_"?.(./a.txt).{waitOK 500; ".."} 可以异步替换内容，或另存为 tidy_a
+FnFlip 如 "tidy_"?.(./a.txt).{waitOK 500; ".."} 可以异步替换内容，或另存为 tidy_a。 FnUncall__ Quine__ 基于 Proxy.unquote 可展开宏
 
 Vars.memo({}, PUT/URL/cache/VTT/lruCG)，url::SAVE_=设定读档。 Vars.ateAlike_(0, "123", "err"|返空) 实现pyjs输入读数功能
+
+slang{"".T, T``, strfmt, fstr-Err}
 
 函数有“三三得九”： F. pipe bind(支持kwflag和u:this) vars(传入{闭包捕获,}缓解元编程问题), fill next(override) nextKW_KF_AT, idIsSelf Yup   Fn1~5(不默认首参主语)
 
