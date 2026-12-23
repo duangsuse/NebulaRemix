@@ -1,0 +1,898 @@
+<!DOCTYPE html><head>
+<meta charset=utf-8>
+<link rel=icon id=favicon></head>
+<body style="margin:0;background:#000;overflow:hidden"><canvas id="c" style="touch-action: none; will-change: filter;"></canvas>
+<script async src="https://cdnjs.cloudflare.com/ajax/libs/hammer.js/2.0.8/hammer.min.js"></script>
+
+<script type="module">
+import GUI from 'https://cdn.jsdelivr.net/npm/lil-gui@0.19/+esm';
+
+let c = document.getElementById('c'), x, w, h; // x 仅 CPU 后备路径使用
+window.onresize = () => { w = c.width = innerWidth; h = c.height = innerHeight; };
+window.onresize();
+
+// 统一（过度工程）的世界坐标解算函数
+window.v=c
+window.m = {x:-999,y:-999}
+window.tx = {x:0,y:0,k:1, invert:P=>P}
+window.mSel = {x:300,y:300}
+
+v.onmousemove = e => v.updateMouse(e.offsetX, e.offsetY);
+v.onmouseout = () => {
+    m.sx = m.sy = m.x = m.y = -999;
+};
+v.onpointerdown = v.onpointerup = e => {v.isShiftDown = e.buttons & ~2; /* 右键只重撒，不吸附 */ if(e.buttons) v.shot = {...m}; mSel = {...m} };
+v.addEventListener('wheel', e => { if(!tx.apply) tx.k *= e.deltaY > 0 ? 0.9 : 1.1 })
+
+
+let view = { x: 0, y: 0, z: 1 };
+v.updateMouse = (sx, sy) => {
+  let v=view
+  m.sx = sx; m.sy = sy;
+  m.x = (sx - v.x) / tx.k;
+  m.y = (sy - v.y) / tx.k;
+};
+
+if(!'bad boy'){
+const mc = new Hammer(v);
+    mc.get('pinch').set({ enable: true });
+    mc.get('pan').set({ direction: Hammer.DIRECTION_ALL, threshold: 0 });
+mc.on("panmove pinchmove", (e) => {
+    view.x += e.deltaX;
+    view.y += e.deltaY;
+    tx.k *= e.scale;
+    v.updateMouse(m.sx, m.sy);
+});
+}
+
+
+// 元胞状态与配置： p.seed 是连接 #hash 和 GUI 的桥梁，nKrnl 不是DNN里的float宽度或核的大小，而是前馈层数。 vxyOnly时只涌现细菌和涡虫（径向对称/线性loss），Pure时不去演化彩噪点贴图
+let pts = [], krnl = [], S = 0
+// GPU 是运行时的权威，pts 是 CPU 侧副本：读之前 fromGPU()，改之后 toGPU()
+let gpu = null, ver = 0, snap32 = null
+const toGPU = () => { ver++; snap32 = null }, fromGPU = () => {
+  if(snap32) { let I = new Uint32Array(snap32.buffer); pts.forEach((q, i) => {
+    let o = i*10, cC = I[o+6]; [q.x, q.y, q.vx, q.vy] = snap32.subarray(o, o+4); q.c = cC & 0xffff; q.C = cC >>> 16
+    if(!p.vxyOnly) { q.a = snap32[o+4]; q.va = snap32[o+5] }
+    if(snap32[o+8] || snap32[o+9]) { q.mx = snap32[o+8]; q.my = snap32[o+9] }
+  }); snap32 = null }
+  return pts
+}, hsl2rgb = (H, s, l) => [0, 8, 4].map(n => { let k = (n + H / 30) % 12; return l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)) })
+let p = v.p = {
+  seed: '', taoKrnl: 6, rule: 'gauss', // 规则参数在 p[rule]，见 RULES
+  svgFx: 'url(#hyper-glow)',svgFx1:'hue-rotate(0deg)', divRem:true, osc:'',vxyOnly:false,germPure:false, planck:0*60, hz:60,
+  count: 4000, trail:.6,
+  mouseForce: -50, endEpoch: () => location.hash = ''
+},
+  R_entropy=()=>Math.random().toString(36).slice(2, 10),
+  TAU=2*Math.PI, seek=0; // seek：URL #seed+步数，未到达前快进且屏蔽鼠标
+
+let initPts = (w,h) => {
+  pts = Array.from({length: p.count}, (_, i) => ({
+    x: pmix(23,w,R()), y: pmix(33,h,R()), vx: 0, vy: 0,
+    c: i%p.taoKrnl, C:i%p.taoKrnl,...(p.vxyOnly?{}:{a:R()*TAU, va:0})
+  }));
+  toGPU(); p.planck=0
+}, _4fg = ['#fff'], pmix=(A,B,t)=>t*B+(1-t)*A,
+
+// 核心逻辑：数据驱动。Hash 变了，规则就变，xy和鼠标都引入信息熵。 2020, https://ventrella.com/Clusters/intro.html
+krnl_tau = [],
+R = () => {
+    let t = S += 0x6D2B79F5;
+    t = Math.imul(t ^ t >>> 15, t | 1);
+    t ^= t + Math.imul(t ^ t >>> 7, t | 61);
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+},
+endBible=()=>{
+  _4fg=Array.from({length: p.taoKrnl}, (_, i) => `hsl(${i * (360 / p.taoKrnl) + 20}, 90%, 65%)`)
+
+  S = [...p.seed].reduce((a, v) => Math.imul(31, a) + v.charCodeAt(0) | 0, 0);
+  // 极简兽核 PRNG Mulberry32 伪随机数生成器 (替换 Math.random 以支持 S seed)
+  krnl = Array.from({length: p.taoKrnl}, () => Array.from({length: p.taoKrnl}, () => (R() - 0.5) * 2.5));
+  v.angel(); const s = S; S ^= 0x9E3779B9; mkGenes(); S = s // 独立随机流，不改变旧种子的规则表和初始布局
+}
+v.angel=()=>{krnl_tau = Array.from({length: p.taoKrnl}, () => Array.from({length: p.taoKrnl}, () => (R() * 2 - 1) * 0.9));}
+//^ NOTE 新增：A对B的偏置结合角。你如何生成中空细胞？
+
+// ===== 规则注册表：新增一条规则只需在这里加一个对象，GPU/CPU 受力核、面板滑杆、URL 与快照都会自动跟上 =====
+// 公式只写一遍，用 WGSL 与 JS 的公共子集（let、浮点字面量带小数点、exp/pow/min/max/clamp/mix/select/abs/sin/cos/sqrt）：
+//   pair(r,d2,a,b) → out(硬核斥力, 社交力, 计入人数)   正=推开 负=拉近；r 为距离，a 受 b 的作用，不对称
+//   crowd(n) → 社交力随邻居数的缩放    lag(a) → 反应延迟(步)，1=即时
+// 可用基因：K(a,b)∈±1.25  G(a,b).xyzw∈[0,1]  S1(a)∈[0,1]；P.x 是本规则的滑杆（最多 16 个）
+//   hue(a)∈[0,1) 物种在色环上的位置   ring(a,b)∈[-.5,.5) 从 a 到 b 的有向色环距离，正=b 在前方
+// 可选 touch(r,a,hold,g) → out(径向力, 切向力, 社交力倍率)：本规则专属的鼠标手势，省略则沿用默认的风力与神迹
+//   r 为到鼠标的距离，hold 按住=1 悬停=0，g 为鼠标力强度（默认 1，负值反转）
+// 可选 pose(r,a,b,ahead,side,align,face) → out(前向力, 力矩, 左向力)：开磁极时的角度耦合，叠加在 pair 之上；省略则沿用默认的偶极公式
+//   全在自身朝向的坐标系里：ahead/side=对方在前方/左侧的分量∈±1，align/face=sin/cos(对方朝向-自己朝向)；力矩正=左转，三者都随 crowd 缩放
+// 可选 swim(a,slip) → out(沿朝向的推进力, 力矩, 0)：每粒子每步一次，slip=速度偏在朝向左侧的分量
+// 可选 layer：选中本规则时套用的 CA 层开关和渲染默认值，切走时还原
+// params: 键: [默认, 最小, 最大, 名称]，其中 friction 必填（速度保留率）
+const RULES = {
+  gauss: {
+    label: 'Gauss Valley 高斯谷', reach2: () => 4000, layer: { svgFx: 'url(#cell-glow)' },
+    params: { friction: [.24, .01, .4, 'temp温度'], repulsion: [15, 0, 50, 'cell意识形态'], ruleMult: [1, .1, 5, '兽核的痛感'] },
+    pair: `return out(P.repulsion/(d2+1.), exp(-(r-30.)*(r-30.)/150.)*P.ruleMult*K(a,b), 1.);`,
+    crowd: `return 1.;`, lag: `return 1.;`,
+  },
+  // 取自 Ventrella Clusters：每对物种各有碰撞/社交半径，社交力分恒定与坡道两型，并对邻居取平均。
+  // X 的部分：平均程度可调，整体亲和偏置，延迟队列改成一阶惯性记忆，再叠加本页的磁极与感染层
+  clusters: {
+    label: 'Clusters X 星团', reach2: P => P.reach ** 2,
+    params: { social: [1.2, 0, 5, '社交力'], bond: [.2, -1, 1, '亲和偏置'], friction: [.8, .3, .95, '惯性'],
+      reach: [80, 30, 140, '社交视野 px'], core: [2, 0, 6, '碰撞硬度'], crowd: [1, 0, 1, '从众 (0=求和 1=平均)'], lag: [4, 0, 20, '反应迟钝'] },
+    pair: `let g=G(a,b); let cr=P.reach*(.06+.14*g.x); let sr=cr+(P.reach-cr)*(.2+.8*g.y);
+      let near=select(0.,1.,r<sr); let ramp=mix(1., 2.*(1.-r/sr), g.z);
+      return out(P.core*(.4+.6*g.w)*max(0.,1.-r/cr), (K(a,b)-P.bond)*P.social*ramp*near, near);`,
+    crowd: `return pow(max(n,1.),-P.crowd);`, lag: `return 1.+P.lag*S1(a);`,
+  },
+  // 衔尾虹：颜色是一道沿体轴前进的波。对方在我前方多远，就该比我靠后几个色相；对上相位相吸，错开相斥，
+  // 侧面另有一份排斥。形状因此由朝向决定：直着排是彩虹条带，弯起来是弧，首尾相衔就成环。
+  // 种子基因改变色对的亲疏、各物种的游速与左右偏转。鼠标：悬停搅动，按住排成分色光环，松手散开
+  ouro: {
+    label: 'Ouroboros 衔尾虹', reach2: P => P.reach ** 2, layer: { vxyOnly: false, germPure: false },
+    params: { reach: [62, 35, 110, '身体尺度 px'], wave: [1.6, 1.2, 2.8, '彩虹波长 (短=密纹 长=大色块)'], swim: [.7, 0, 1.6, '游速'], friction: [.75, .5, .9, '惯性'] },
+    pair: `return out(1.6*max(0.,1.-r/8.), 0., 1.);`,
+    crowd: `return pow(max(n,1.),-.6);`, lag: `return 1.;`,
+    pose: `let w=4.*r/P.reach*max(0.,1.-r/P.reach); let f=ahead*ahead; let l=side*side;
+      let c=cos(6.2831853*(ring(a,b)-r*ahead/(P.wave*P.reach)))+.2*K(a,b); let g=1.5*w*(c*(f+.35*l)-.55*l);
+      return out(g*ahead, .1*w*(align*(1.5*f-.8*l)+side*ahead*max(c,0.)), g*side);`,
+    swim: `return out(P.swim*(.6+.8*S1(a)), .02*slip+.02*(S1(a)-.5), 0.);`,
+    touch: `let far=max(0.,1.-r/170.); let orbit=170.*(.3+.7*hue(a)); let near=select(0.,1.,r<425.);
+      return out(mix(-.25*far, -near*clamp((r-orbit)*.05,-1.5,1.5), hold)*g, mix(.5*far, near*.9, hold)*g, mix(1., 1.-.85*near, hold));`,
+  },
+  // 开场虹（衔尾虹第一版）：颜色首尾相接成环，每种颜色追逐下一色、躲开上一色。追逐不对等（牛顿第三定律失效），
+  // 所以排成一列就是会游的彩虹虫，首尾咬合就是自转的风车。鼠标：悬停搅动，按住排成分色光环，松手散作新生命
+  dawn: {
+    label: 'Dawn 开场虹', reach2: P => P.reach ** 2, layer: { vxyOnly: false, germPure: true },
+    params: { chase: [1.2, 0, 3, '追逐下一色'], bond: [.9, 0, 3, '同色相吸'], friction: [.8, .3, .95, '惯性'], reach: [64, 30, 120, '视野 px'],
+      size: [11, 4, 24, '粒子间距 px'], wild: [.25, 0, 1.5, '野性 (种子基因)'], crowd: [.5, 0, 1, '从众 (0=求和 1=平均)'], touch: [170, 40, 400, '手势半径 px'] },
+    pair: `let h=6.2831853*ring(a,b); let t=r/P.reach; let env=4.*t*max(0.,1.-t);
+      return out(1.6*max(0.,1.-r/P.size), -env*(P.bond*cos(h)+P.chase*sin(h)+P.wild*K(a,b)), 1.);`,
+    crowd: `return pow(max(n,1.),-P.crowd);`, lag: `return 1.;`,
+    touch: `let far=max(0.,1.-r/P.touch); let orbit=P.touch*(.3+.7*hue(a)); let near=select(0.,1.,r<P.touch*2.5);
+      return out(mix(-.25*far, -near*clamp((r-orbit)*.05,-1.5,1.5), hold)*g, mix(.5*far, near*.9, hold)*g, mix(1., 1.-.85*near, hold));`,
+  },
+}
+let genes = [], traits = [] // genes[a][b]={x,y,z,w}，traits[a]；固定 20 种，改元素数不影响已有物种
+const mkGenes = () => {
+  genes = Array.from({length: 20}, () => Array.from({length: 20}, () => ({x: R(), y: R(), z: +(R() > .5), w: R()})))
+  traits = Array.from({length: 20}, () => R())
+}
+const K3 = new Float64Array(3) // JS 版 out() 的返回槽，热循环里不分配对象
+for(const [key, rule] of Object.entries(RULES)) {
+  const names = Object.keys(rule.params), P = p[key] = Object.fromEntries(names.map(k => [k, rule.params[k][0]]))
+  const wg = s => s.replace(/\bP\.(\w+)/g, (_, k) => `u.par[${names.indexOf(k) >> 2}].${'xyzw'[names.indexOf(k) & 3]}`)
+  rule.wgsl = `fn pair(r:f32,d2:f32,a:u32,b:u32)->vec3f { ${wg(rule.pair)} }
+fn crowd(n:f32)->f32 { ${wg(rule.crowd)} }
+fn lag(a:u32)->f32 { ${wg(rule.lag)} }
+const TOUCH=${!!rule.touch};
+fn touch(r:f32,a:u32,hold:f32,g:f32)->vec3f { ${wg(rule.touch ?? 'return out(0.,0.,1.);')} }
+const POSE=${!!rule.pose};
+fn pose(r:f32,a:u32,b:u32,ahead:f32,side:f32,align:f32,face:f32)->vec3f { ${wg(rule.pose ?? 'return out(0.,0.,0.);')} }
+const SWIM=${!!rule.swim};
+fn swim(a:u32,slip:f32)->vec3f { ${wg(rule.swim ?? 'return out(0.,0.,0.);')} }`
+  const {exp, pow, min, max, abs, sin, cos, sqrt} = Math
+  rule.js = new Function('E', `const {P,K,G,S1,hue,ring,out,exp,pow,min,max,abs,sin,cos,sqrt,clamp,mix,select}=E
+    return {pair(r,d2,a,b){${rule.pair}}, crowd(n){${rule.crowd}}, lag(a){${rule.lag}}, touch:${rule.touch ? `(r,a,hold,g)=>{${rule.touch}}` : null},
+      pose:${rule.pose ? `(r,a,b,ahead,side,align,face)=>{${rule.pose}}` : null}, swim:${rule.swim ? `(a,slip)=>{${rule.swim}}` : null}}`)({
+    P, K: (a, b) => krnl[a][b], G: (a, b) => genes[a][b], S1: a => traits[a], hue: a => a / p.taoKrnl, ring: (a, b) => { const t = (b - a) / p.taoKrnl; return t - Math.floor(t + .5) }, out: (c, s, w) => { K3[0] = c; K3[1] = s; K3[2] = w },
+    exp, pow, min, max, abs, sin, cos, sqrt, clamp: (x, a, b) => min(max(x, a), b), mix: (a, b, t) => a + (b - a) * t, select: (f, t, c) => c ? t : f})
+}
+let layerOf = 'gauss', stash = null
+const useLayer = () => { // 只在规则真的变了时动开关，同一规则内用户手动改的保留
+  if(layerOf === p.rule) return
+  const L = RULES[layerOf = p.rule].layer, only = p.vxyOnly
+  if(stash) { Object.assign(p, stash); stash = null }
+  if(L) { stash = Object.fromEntries(Object.keys(L).map(k => [k, p[k]])); Object.assign(p, L) }
+  if(only && !p.vxyOnly) spinUp()
+}
+// 出生时没有自旋角的粒子，切到磁极模式要补上，否则 NaN 会让全场消失
+const spinUp = () => { fromGPU().forEach((q,i)=>{ if(!Number.isFinite(q.a)||!q.a) q.a=i*2.39996%TAU; q.va||=0 }); toGPU() }
+const friction = () => performance.now() < v.freeze ? 0 : p[p.rule].friction // 快照时短暂冻结
+// URL: #种子[+规则][+步数]，省略规则即高斯环，旧链接照常可用
+const hashOf = () => '#' + [p.seed, p.rule === 'gauss' ? '' : p.rule, seek || ''].filter(Boolean).join('+')
+
+// ===== WebGPU 后端：计数排序网格 → 受力 → 拖尾/辉光，全在显存里；拿不到适配器时返回 null，走 cpuFrame =====
+const WG_U = `
+struct U { w:f32,h:f32,k:f32,tx:f32, ty:f32,mx:f32,my:f32,mf:f32, fr:f32,reach2:f32,back:f32,kinds:f32, n:u32,gx:u32,gy:u32,flags:u32, par:array<vec4f,4> }
+struct P { x:f32,y:f32,vx:f32,vy:f32, a:f32,va:f32,cC:u32,hit:u32, mx:f32,my:f32 } // cC = c | C<<16；m = 社交力的惯性记忆
+struct Rules { k:array<f32,400>, tau:array<f32,400>, gene:array<vec4f,400>, col:array<vec4f,20> } // col.w = 物种基因 S1
+@group(0) @binding(0) var<uniform> u:U;
+`, WG_SIM = WG_U + `
+@group(0) @binding(1) var<storage,read_write> ps:array<P>;
+@group(0) @binding(2) var<storage,read_write> sorted:array<P>;  // hit 字段暂存原下标
+@group(0) @binding(3) var<storage,read_write> cnt:array<atomic<u32>>;
+@group(0) @binding(4) var<storage,read_write> start:array<u32>;
+@group(0) @binding(5) var<storage,read_write> ids:array<u32>;
+@group(0) @binding(6) var<storage,read> rules:Rules;
+
+fn K(a:u32,b:u32)->f32 { return rules.k[a*20u+b]; }
+fn G(a:u32,b:u32)->vec4f { return rules.gene[a*20u+b]; }
+fn S1(a:u32)->f32 { return rules.col[a].w; }
+fn hue(a:u32)->f32 { return f32(a)/u.kinds; }
+fn ring(a:u32,b:u32)->f32 { let t=(f32(b)-f32(a))/u.kinds; return t-floor(t+.5); }
+fn out(c:f32,s:f32,w:f32)->vec3f { return vec3f(c,s,w); }
+
+fn cell2(x:f32, y:f32)->vec2i {
+  let wh=vec2f(u.w,u.h); var q=vec2f(x,y);
+  if((u.flags&1u)!=0u){ q-=floor(q/wh)*wh; }
+  let g=vec2i(i32(u.gx),i32(u.gy));
+  return clamp(vec2i(q/wh*vec2f(g)), vec2i(0), g-1);
+}
+fn cellOf(i:u32)->u32 { let c=cell2(ps[i].x,ps[i].y); return u32(c.x)+u.gx*u32(c.y); }
+
+@compute @workgroup_size(64) fn count(@builtin(global_invocation_id) id:vec3u) {
+  if(id.x<u.n){ atomicAdd(&cnt[cellOf(id.x)],1u); }
+}
+@compute @workgroup_size(1) fn prefix() { // 格子只有千余个，串行足够
+  var s=0u; let m=u.gx*u.gy;
+  for(var i=0u;i<m;i++){ start[i]=s; s+=atomicLoad(&cnt[i]); atomicStore(&cnt[i],0u); }
+  start[m]=s;
+}
+@compute @workgroup_size(64) fn scatter(@builtin(global_invocation_id) id:vec3u) {
+  if(id.x<u.n){ let c=cellOf(id.x); ids[start[c]+atomicAdd(&cnt[c],1u)]=id.x; }
+}
+// 原子计数的先后不固定；格内按下标重排，浮点求和顺序才固定，同种子才可复现
+@compute @workgroup_size(64) fn rank(@builtin(global_invocation_id) id:vec3u) {
+  if(id.x>=u.n){ return; }
+  let i=ids[id.x]; let c=cellOf(i); var r=start[c];
+  for(var s=start[c];s<start[c+1u];s++){ r+=u32(ids[s]<i); }
+  var q=ps[i]; q.hit=i; sorted[r]=q;
+}
+@compute @workgroup_size(64) fn force(@builtin(global_invocation_id) id:vec3u) {
+  if(id.x>=u.n){ return; }
+  var p=sorted[id.x]; let me=p.hit; let c=p.cC&0xffffu; var C=p.cC>>16u;
+  let wrap=(u.flags&1u)!=0u; let pure=(u.flags&2u)!=0u; let vxy=(u.flags&4u)!=0u;
+  let wh=vec2f(u.w,u.h); let pos=vec2f(p.x,p.y); let g=vec2i(i32(u.gx),i32(u.gy)); let c0=cell2(p.x,p.y);
+  var lo=c0-1; var hi=c0+1;
+  if(wrap){ // 不足 3 格时整轴扫一遍，避免同一格被数两次
+    if(g.x<3){ lo.x=0; hi.x=g.x-1; }
+    if(g.y<3){ lo.y=0; hi.y=g.y-1; }
+  } else { lo=max(lo,vec2i(0)); hi=min(hi,g-1); }
+  let hd=vec2f(cos(p.a),sin(p.a)); var turn=0.;
+  var core=vec2f(0.); var soc=vec2f(0.); var tq=vec2f(0.); var num=0.; var hits=0u;
+  for(var cy=lo.y;cy<=hi.y;cy++){ for(var cx=lo.x;cx<=hi.x;cx++){
+    let cc=u32((cx+g.x)%g.x)+u.gx*u32((cy+g.y)%g.y);
+    for(var s=start[cc];s<start[cc+1u];s++){
+      let q=sorted[s]; var d=pos-vec2f(q.x,q.y);
+      if(wrap){ d-=floor(d/wh+.5)*wh; }
+      let d2=dot(d,d); if(d2>=u.reach2){ continue; }
+      let r=sqrt(d2)+.1; let qc=q.cC&0xffffu; let near=d2>0.&&d2<20.;
+      hits+=u32(near);
+      var k=pair(r,d2,c,qc);
+      if(!pure){ if(near){ C=qc; } let k2=pair(r,d2,C,qc); k=vec3f(k.x,(k.yz+k2.yz)*.5); }
+      if(!vxy && POSE){
+        if(d2>0.){ let e=d/r; let z=pose(r,c,qc,-dot(e,hd),hd.y*e.x-hd.x*e.y,sin(q.a-p.a),cos(q.a-p.a)); turn+=z.y; soc+=hd*z.x+vec2f(-hd.y,hd.x)*z.z; }
+      } else if(!vxy){
+        var th=0.; if(d2>0.){ th=atan2(d.y,d.x); }
+        let r0=rules.tau[c*20u+qc];
+        k.y*=1.+cos(p.a-th-r0)*cos(q.a-th+r0)*1.5;
+        tq+=sin(th-p.a+r0)*k.xy;
+      }
+      core+=d/r*k.x; soc+=d/r*k.y; if(d2>0.){ num+=k.z; }
+    }
+  }}
+  let cw=crowd(num); soc*=cw; if(!vxy){ p.va+=(tq.x+tq.y*cw)*.03+turn*cw; }
+  let lg=lag(c); if(lg>1.){ soc=mix(vec2f(p.mx,p.my),soc,1./lg); p.mx=soc.x; p.my=soc.y; }
+  let md=pos-vec2f(u.mx,u.my); let m2=dot(md,md); let hold=(u.flags&8u)!=0u;
+  var tc=vec3f(0.,0.,1.); if(TOUCH && u.mx!=-999.){ tc=touch(sqrt(m2)+.1,c,select(0.,1.,hold),u.mf/-50.); }
+  var f=core+soc*tc.z;
+  if(SWIM && !vxy){ let z=swim(c,hd.x*p.vy-hd.y*p.vx); f+=hd*z.x*tc.z; p.va+=z.y; }
+  if(TOUCH){ f+=(md*tc.x+vec2f(-md.y,md.x)*tc.y)/(sqrt(m2)+.1); } else { f.x+=md.x/(m2+100.)*u.mf; }
+  var vel=vec2f(p.vx,p.vy);
+  if(!TOUCH && hold && m2<abs(u.mf*200.)){ // 神迹
+    let r=sqrt(m2)+.1; f+=md/r*(-500./r); vel*=.05; C=c;
+  }
+  vel=(vel+f)*u.fr; var np=pos+vel;
+  if(!vxy){ p.a+=p.va; p.va*=u.fr; }
+  if(wrap){ np-=floor(np/wh)*wh; } else {
+    if(np.x<0.||np.x>u.w){ vel.x=-vel.x; np.x=clamp(np.x,0.,u.w); }
+    if(np.y<0.||np.y>u.h){ vel.y=-vel.y; np.y=clamp(np.y,0.,u.h); }
+  }
+  ps[me]=P(np.x,np.y,vel.x,vel.y,p.a,p.va,c|(C<<16u),hits,p.mx,p.my);
+}`, WG_DRAW = WG_U + `
+@group(0) @binding(1) var<storage,read> ps:array<P>;
+@group(0) @binding(6) var<storage,read> rules:Rules;
+struct V { @builtin(position) pos:vec4f, @location(0) l:vec2f, @location(1) @interpolate(flat) hf:vec2f, @location(2) @interpolate(flat) col:vec3f }
+@vertex fn fadeV(@builtin(vertex_index) i:u32)->@builtin(position) vec4f { return vec4f(f32(i&1u)*4.-1.,f32(i>>1u)*4.-1.,0.,1.); }
+@fragment fn fadeF()->@location(0) vec4f { return vec4f(0.); }
+@vertex fn dotV(@builtin(vertex_index) i:u32, @builtin(instance_index) n:u32)->V {
+  let q=ps[n]; var dir=vec2f(1.,0.); var hf=vec2f(1.5); var mid=vec2f(1.5);
+  if((u.flags&4u)==0u){ dir=vec2f(cos(q.a),sin(q.a)); hf=vec2f(2.5,.5); mid=dir*2.5; }
+  hf*=u.k; let l=(vec2f(f32(i&1u),f32(i>>1u))*2.-1.)*(hf+1.);
+  let s=(vec2f(q.x,q.y)-vec2f(q.vx,q.vy)*u.back+mid)*u.k+vec2f(u.tx,u.ty)+dir*l.x+vec2f(-dir.y,dir.x)*l.y;
+  return V(vec4f(s.x/u.w*2.-1.,1.-s.y/u.h*2.,0.,1.),l,hf,rules.col[min(q.cC&0xffffu,19u)].rgb);
+}
+@fragment fn dotF(v:V)->@location(0) vec4f { // 解析覆盖率抗锯齿，对齐 Canvas2D 的亚像素边缘
+  let c=clamp(min(v.hf,v.l+.5)-max(-v.hf,v.l-.5),vec2f(0.),vec2f(1.));
+  return vec4f(v.col,1.)*c.x*c.y;
+}`, WG_FX = `
+// SVG 滤镜默认在 linearRGB 里算，这里照做；half=半分辨率模糊
+@group(0) @binding(0) var smp:sampler;
+@group(0) @binding(1) var t0:texture_2d<f32>;
+@group(0) @binding(2) var t1:texture_2d<f32>;
+@group(0) @binding(3) var t2:texture_2d<f32>;
+@group(0) @binding(4) var t3:texture_2d<f32>;
+@group(0) @binding(5) var<uniform> b:vec4f; // 模糊：dir.xy, sigma；合成：mode
+@vertex fn full(@builtin(vertex_index) i:u32)->@builtin(position) vec4f { return vec4f(f32(i&1u)*4.-1.,f32(i>>1u)*4.-1.,0.,1.); }
+fn unp(c:vec4f)->vec3f { return c.rgb/max(c.a,1e-5); }
+fn lin(c:vec4f)->vec4f { let s=min(unp(c),vec3f(1.)); return vec4f(select(pow((s+.055)/1.055,vec3f(2.4)),s/12.92,s<=vec3f(.04045))*c.a,c.a); }
+fn enc(c:vec4f)->vec4f { let s=clamp(unp(c),vec3f(0.),vec3f(1.)); return vec4f(select(1.055*pow(s,vec3f(1./2.4))-.055,s*12.92,s<=vec3f(.0031308))*c.a,c.a); }
+struct D { @location(0) s:vec4f, @location(1) c1:vec4f, @location(2) c2:vec4f }
+@fragment fn down(@builtin(position) p:vec4f)->D {
+  let q=vec2i(p.xy)*2; let m=vec2i(textureDimensions(t0))-1; var o:D;
+  for(var i=0;i<4;i++){
+    let s=lin(textureLoad(t0,min(q+vec2i(i&1,i>>1),m),0)); let r=vec3f(s.a); o.s+=s*.25;
+    o.c1+=vec4f(s.r,0.,min(s.r+s.b,s.a),s.a)*.25;
+    o.c2+=vec4f(min(vec3f(s.g+s.b,s.r+s.b,s.r+s.g),r),s.a)*.25;
+  }
+  return o;
+}
+@fragment fn blur(@builtin(position) p:vec4f)->@location(0) vec4f {
+  let sz=vec2f(textureDimensions(t0)); let R=i32(ceil(b.z*3.)); var s=vec4f(0.); var k=0.;
+  for(var i=-R;i<=R;i++){ let g=exp(-f32(i*i)/(2.*b.z*b.z)); s+=g*textureSampleLevel(t0,smp,(p.xy+b.xy*f32(i))/sz,0.); k+=g; }
+  return s/k;
+}
+fn grad(i:vec2f,f:vec2f)->f32 { let h=fract(sin(dot(i,vec2f(127.1,311.7)))*43758.5453)*6.2831853; return dot(vec2f(cos(h),sin(h)),f); }
+fn noise(q:vec2f)->f32 { let i=floor(q); let f=q-i; let s=f*f*(3.-2.*f); let e=vec2f(1.,0.);
+  return mix(mix(grad(i,f),grad(i+e,f-e),s.x),mix(grad(i+e.yx,f-e.yx),grad(i+1.,f-1.),s.x),s.y); }
+fn atop(s:vec4f,g:vec4f)->vec4f { return s*g.a+g*(1.-s.a); }
+fn alpha(c:vec4f,a:f32)->vec4f { let k=clamp(a,0.,1.); return vec4f(unp(c)*k,k); }
+@fragment fn comp(@builtin(position) p:vec4f)->@location(0) vec4f {
+  let raw=textureLoad(t0,vec2i(p.xy),0); let mode=i32(b.w);
+  if(mode==0){ return raw; }
+  let s=lin(raw); let uv=p.xy*.5/vec2f(textureDimensions(t1)); let g=textureSampleLevel(t1,smp,uv,0.);
+  if(mode==1){ return enc(s+alpha(g,g.a*2.9)*(1.-s.a)); }
+  if(mode==3){ return enc(atop(s,alpha(g,g.a*12.-4.))); }
+  let goo=atop(s,alpha(g,g.a*18.-8.));
+  let n=clamp((noise(p.xy*.1)+noise(p.xy*.2+37.)*.5+1.)*.5,0.,1.);
+  let g1=textureSampleLevel(t2,smp,uv,0.); let g2=textureSampleLevel(t3,smp,uv,0.)*n*s.a;
+  let x=g1*(1.-g2.a)+g2*(1.-g1.a);
+  return enc(x+goo*(1.-x.a));
+}`
+
+const FX_GPU = {'url(#hyper-glow)':1, 'url(#cellr-glow)':2, 'url(#cell-glow)':3}, FX_SIGMA = {1:4, 2:3, 3:2}
+
+const initGPU = async () => {
+  if(!navigator.gpu || sessionStorage.noGPU) return null
+  // 双显卡：WebGPU 若选了与浏览器合成器不同的卡，画布跨卡共享会丢设备，所以按 WebGL 的显卡挑同厂商适配器
+  const gl = document.createElement('canvas').getContext('webgl'), ext = gl?.getExtension('WEBGL_debug_renderer_info')
+  const name = (ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : '').toLowerCase(); gl?.getExtension('WEBGL_lose_context')?.loseContext()
+  const ads = []
+  for(const powerPreference of [undefined, 'low-power', 'high-performance']) {
+    const a = await navigator.gpu.requestAdapter({powerPreference})
+    // SwiftShader 是 CPU 软件模拟，比 CPU 网格还慢，不算有 GPU
+    if(a && !a.info?.isFallbackAdapter && a.info?.architecture !== 'swiftshader') ads.push(a)
+  }
+  const ad = ads.find(a => a.info?.vendor && name.includes(a.info.vendor)) ?? ads[0]
+  if(!ad) { console.warn('没有硬件 WebGPU，改用 CPU 网格 + Canvas2D'); return null }
+  const dev = await ad.requestDevice()
+  dev.pushErrorScope('validation')
+  const fmt = navigator.gpu.getPreferredCanvasFormat(), F16 = 'rgba16float', B = GPUBufferUsage, T = GPUTextureUsage, G = GPUShaderStage
+  const [draw, fx] = [WG_DRAW, WG_FX].map(code => dev.createShaderModule({code}))
+  const buf = (size, usage) => dev.createBuffer({size, usage: usage | B.COPY_DST})
+  const bgl = (vis, types) => dev.createBindGroupLayout({entries: Object.entries(types).map(([b, type]) => ({binding: +b, visibility: vis, buffer: {type}}))})
+  const simL = bgl(G.COMPUTE, {0:'uniform', 1:'storage', 2:'storage', 3:'storage', 4:'storage', 5:'storage', 6:'read-only-storage'})
+  const drawL = bgl(G.VERTEX, {0:'uniform', 1:'read-only-storage', 6:'read-only-storage'})
+  const pl = l => dev.createPipelineLayout({bindGroupLayouts: [l]})
+  const steps = Object.fromEntries(Object.entries(RULES).map(([key, rule]) => { // 每条规则各编译一套
+    const module = dev.createShaderModule({code: WG_SIM + rule.wgsl})
+    return [key, 'count prefix scatter rank force'.split(' ').map(entryPoint => dev.createComputePipeline({layout: pl(simL), compute: {module, entryPoint}}))]
+  }))
+  const rp = (module, vs, fs, targets, layout = 'auto', topology = 'triangle-list') => dev.createRenderPipeline({
+    layout, vertex: {module, entryPoint: vs}, fragment: {module, entryPoint: fs, targets}, primitive: {topology}})
+  const mix = (srcFactor, dstFactor) => ({color: {srcFactor, dstFactor}, alpha: {srcFactor, dstFactor}})
+  const fadeP = rp(draw, 'fadeV', 'fadeF', [{format: F16, blend: mix('zero', 'constant')}], pl(drawL))
+  const dotP = rp(draw, 'dotV', 'dotF', [{format: F16, blend: mix('one', 'one-minus-src-alpha')}], pl(drawL), 'triangle-strip')
+  const downP = rp(fx, 'full', 'down', [{format: F16}, {format: F16}, {format: F16}]), blurP = rp(fx, 'full', 'blur', [{format: F16}]), compP = rp(fx, 'full', 'comp', [{format: fmt}])
+  const err = await dev.popErrorScope()
+  if(err) { console.error('WebGPU 初始化失败，改用 CPU：', err.message); dev.destroy(); return null }
+
+  const ctx = c.getContext('webgpu')
+  ctx.configure({device: dev, format: fmt, alphaMode: 'premultiplied'})
+  const smp = dev.createSampler({magFilter: 'linear', minFilter: 'linear'})
+  const uni = buf(128, B.UNIFORM), rules = buf(9920, B.STORAGE), uF = new Float32Array(32), uI = new Uint32Array(uF.buffer)
+  let cap = 0, cells = 0, ps, sorted, ids, cnt, start, stage, snapBuf, simBG, drawBG, upVer = -1, busy = false, seen = []
+  let tw = 0, th = 0, trail, half = [], tmp, blurs = {}, comps
+
+  const upload = () => {
+    const n = pts.length
+    if(n > cap) {
+      [ps, sorted, ids, stage].forEach(b => b?.destroy())
+      cap = Math.max(n, cap * 2, 1024); simBG = null; busy = false
+      ps = buf(cap * 40, B.STORAGE | B.COPY_SRC); sorted = buf(cap * 40, B.STORAGE); ids = buf(cap * 4, B.STORAGE)
+      stage = buf(cap * 40, B.MAP_READ); snapBuf = new Float32Array(cap * 10)
+    }
+    const f = new Float32Array(n * 10), I = new Uint32Array(f.buffer)
+    pts.forEach((q, i) => { f.set([q.x, q.y, q.vx, q.vy, q.a || 0, q.va || 0], i * 10); I[i * 10 + 6] = q.c | (q.C ?? q.c) << 16; f[i * 10 + 8] = q.mx || 0; f[i * 10 + 9] = q.my || 0 })
+    dev.queue.writeBuffer(ps, 0, f); upVer = ver
+  }
+  const setRules = () => {
+    if(seen[0] === krnl && seen[1] === krnl_tau && seen[2] === _4fg && seen[3] === genes) return
+    seen = [krnl, krnl_tau, _4fg, genes]
+    const f = new Float32Array(2480)
+    genes.forEach((r, i) => r.forEach((g, j) => f.set([g.x, g.y, g.z, g.w], 800 + (i * 20 + j) * 4)))
+    krnl.forEach((r, i) => f.set(r, i * 20)); krnl_tau.forEach((r, i) => f.set(r, 400 + i * 20))
+    for(let i = 0; i < 20; i++) f.set([...hsl2rgb(i * 360 / p.taoKrnl + 20, .9, .65), traits[i]], 2400 + i * 4)
+    dev.queue.writeBuffer(rules, 0, f)
+  }
+  const fxBG = (pipe, o) => dev.createBindGroup({layout: pipe.getBindGroupLayout(0), entries: Object.entries(o).map(([b, r]) => ({binding: +b, resource: r}))})
+  const vec = a => { const b = buf(16, B.UNIFORM); dev.queue.writeBuffer(b, 0, new Float32Array(a)); return {buffer: b} }
+  // 半分辨率盒式下采样 + 双线性放大自带约 0.92px² 方差，从目标 sigma 里扣掉
+  const kern = Object.fromEntries([2, 3, 4].map(s => { const k = Math.sqrt(s * s - .92) / 2; return [s, [vec([1, 0, k, 0]), vec([0, 1, k, 0])]] }))
+  const modes = [0, 1, 2, 3].map(m => vec([0, 0, 0, m]))
+  const resize = () => {
+    [trail, tmp, ...half].forEach(t => t?.destroy())
+    tw = w; th = h
+    const tex = (w, h, format) => dev.createTexture({size: [w, h], format, usage: T.TEXTURE_BINDING | T.RENDER_ATTACHMENT})
+    trail = tex(w, h, F16); // 8bit 在高刷新率的小步衰减下会留残影
+     tmp = tex(w + 1 >> 1, h + 1 >> 1, F16); half = [0, 1, 2].map(() => tex(w + 1 >> 1, h + 1 >> 1, F16))
+    const V = [trail, tmp, ...half].map(t => t.createView())
+    resize.V = V; resize.down = fxBG(downP, {1: V[0]}); blurs = {}
+    comps = modes.map(b => fxBG(compP, {0: smp, 1: V[0], 2: V[2], 3: V[3], 4: V[4], 5: b}))
+  }
+  const pass = (enc, views, pipe, bg, loadOp = 'clear') => {
+    const r = enc.beginRenderPass({colorAttachments: views.map(view => ({view, loadOp, storeOp: 'store'}))})
+    r.setPipeline(pipe); r.setBindGroup(0, bg); r.draw(3); return r
+  }
+  const blur = (enc, i, s) => {
+    const V = resize.V, b = blurs[i + '_' + s] ??= [fxBG(blurP, {0: smp, 1: V[2 + i], 5: kern[s][0]}), fxBG(blurP, {0: smp, 1: V[1], 5: kern[s][1]})]
+    pass(enc, [V[1]], blurP, b[0]).end(); pass(enc, [V[2 + i]], blurP, b[1]).end()
+  }
+  // 画布一旦绑定 webgpu 就换不回 2d，只能刷新；本标签页此后走 CPU，不会循环刷新
+  dev.lost.then(i => { if(i.reason === 'destroyed') return; console.warn('GPU device lost', i.message); sessionStorage.noGPU = 1; location.reload() })
+
+  // burst：单次提交的步数上限，按 GPU 实际耗时伸缩，避免排队卡死
+  let burst = 8, pending = 0, idle = 30, stale = false
+  return {get ready() { return pending < 16 }, get burst() { return burst | 0 }, frame(n_step, back, fade, quiet) {
+    if(!w || !h) return
+    const fresh = upVer !== ver; if(fresh) upload()
+    const n = pts.length, P = p[p.rule], reach2 = RULES[p.rule].reach2(P), cell = Math.sqrt(reach2), gx = Math.max(1, Math.floor(w / cell)), gy = Math.max(1, Math.floor(h / cell))
+    if(gx * gy + 1 > cells) { cnt?.destroy(); start?.destroy(); cells = gx * gy + 1; cnt = buf(cells * 4, B.STORAGE); start = buf(cells * 4, B.STORAGE); simBG = null }
+    if(!simBG) {
+      const bg = (layout, o) => dev.createBindGroup({layout, entries: Object.entries(o).map(([b, buffer]) => ({binding: +b, resource: {buffer}}))})
+      simBG = bg(simL, {0: uni, 1: ps, 2: sorted, 3: cnt, 4: start, 5: ids, 6: rules}); drawBG = bg(drawL, {0: uni, 1: ps, 6: rules})
+    }
+    if(tw !== w || th !== h) resize()
+    setRules()
+    uF.set([w, h, tx.k, tx.x, tx.y, quiet ? -999 : m.x, quiet ? -999 : m.y, p.mouseForce, friction(), reach2, back, p.taoKrnl])
+    uF.fill(0, 16); uF.set(Object.values(P), 16)
+    uI.set([n, gx, gy, p.divRem | p.germPure << 1 | p.vxyOnly << 2 | (!quiet && !!v.isShiftDown) << 3], 12)
+    dev.queue.writeBuffer(uni, 0, uF)
+
+    const enc = dev.createCommandEncoder(), V = resize.V, mode = FX_GPU[p.svgFx] ?? 0
+    for(let k = 0; k < n_step; k++) {
+      enc.clearBuffer(cnt)
+      const cp = enc.beginComputePass(); cp.setBindGroup(0, simBG)
+      steps[p.rule].forEach((s, i) => { cp.setPipeline(s); cp.dispatchWorkgroups(i === 1 ? 1 : Math.ceil(n / 64)) })
+      cp.end()
+    }
+    const r = enc.beginRenderPass({colorAttachments: [{view: V[0], loadOp: 'load', storeOp: 'store'}]}), t = fade
+    r.setBindGroup(0, drawBG); r.setBlendConstant([t, t, t, t]); r.setPipeline(fadeP); r.draw(3); r.setPipeline(dotP); r.draw(4, n); r.end()
+    if(mode) {
+      pass(enc, V.slice(2), downP, resize.down).end()
+      blur(enc, 0, FX_SIGMA[mode]); if(mode === 2) { blur(enc, 1, 4); blur(enc, 2, 4) }
+    }
+    pass(enc, [ctx.getCurrentTexture().createView()], compP, comps[mode]).end()
+
+    // 异步回读：剪贴板 / 盖革计数器 / 改元素数都要用 CPU 侧的 pts，最多落后几帧
+    stale ||= n_step > 0 || fresh // 暂停后也要补读最后一步，否则复制到的是旧帧
+    const read = !busy && n && stale, st = stage, at = ver
+    if(read) stale = false, enc.copyBufferToBuffer(ps, 0, st, 0, n * 40)
+    dev.queue.submit([enc.finish()])
+    const t0 = performance.now(); pending++
+    dev.queue.onSubmittedWorkDone().then(() => { 
+      // 回调自带几十毫秒的派发延迟，所以只比对近期最低值多出来的部分才算 GPU 排队
+      const ms = performance.now() - t0; pending--; idle = Math.min(ms, idle + .05);
+      if(ms > idle + 50) burst = Math.max(1, burst * .7); else if(n_step >= (burst | 0)) burst = Math.min(256, burst * 1.1 + 1)
+    }, () => pending--)
+    if(read) { busy = true; st.mapAsync(GPUMapMode.READ, 0, n * 40).then(() => {
+      if(at === ver) { snapBuf.set(new Float32Array(st.getMappedRange(0, n * 40))); snap32 = snapBuf }
+      st.unmap(); busy = false
+      if(p.osc && at === ver) { let I = new Uint32Array(snapBuf.buffer), hits = 0, panX = 0; for(let i = 0; i < n; i++) { hits += I[i*10+7]; panX += I[i*10+7] * snapBuf[i*10] } pwm(hits, panX) }
+    }).catch(() => { if(st === stage) busy = false }) }
+  }}
+}
+
+// 初始化
+let gui = new GUI({ title: "Laplace's Demon" }), g1,g2, ctrlD='WTF favicon!', pwm;
+;(window.onhashchange = window.onpopstate = () => {
+    let [h, ...opt] = location.hash.slice(1).split('+'); // 规则与步数的先后不限
+    seek = Math.max(0, Math.floor(opt.find(t => +t)) || 0);
+    if(h) p.rule = opt.find(t => Object.hasOwn(RULES, t)) ?? 'gauss' // 空 hash = 新宇宙，沿用当前规则
+    useLayer()
+    p.seed = h || R_entropy(); // 同步到GUI和 Ctrl+D
+    history.replaceState(null, '', (ctrlD ? `?_=${p.seed.slice(5)}` : '') + hashOf()); v.syncUI?.()
+
+    endBible()
+    if(seek) v.onauxclick?.() // 从该种子的初始布局重新演化到第 seek 步
+})()
+
+// GUI 绑定。ui(文件夹, 对象, {键: [名称, ...lil-gui 的范围/选项]}) → {键: 控制器}
+const ui = (dir, obj, spec) => Object.fromEntries(Object.entries(spec).map(([k, [name, ...arg]]) => [k, dir.add(obj, k, ...arg).name(name)]))
+const top = ui(gui, p, { seed: ['seed'], taoKrnl: ['C-137 |碳氢氧氮>', 1, 20, 1] })
+top.seed.listen().onFinishChange(s => location.hash = s.includes('+') || p.rule === 'gauss' ? s : `${s}+${p.rule}`)
+top.taoKrnl.onFinishChange(() => {
+  endBible(); fromGPU().forEach((q,i)=>{q.c=q.C=i%p.taoKrnl}); toGPU() // 天堂制造！
+});
+g2=gui.addFolder('🧬 CA 层参数'); g1=gui.addFolder('🦜 CA 超参数').open(0);
+g1.domElement.lastChild.append('Ctrl+D/pasteSeed to save Life基因! Try svgFx1=" "or"D", D=μ(kT)布朗力')
+
+const pick = g2.add(p, 'rule', Object.fromEntries(Object.entries(RULES).map(([k, r]) => [r.label, k]))).name('规则').onChange(() => { useLayer(); seek = 0; history.replaceState(null, '', hashOf()); v.syncUI() })
+const knobs = Object.entries(RULES).map(([key, r]) => [key, Object.values(ui(g2, p[key], Object.fromEntries(Object.entries(r.params).map(([k, [, lo, hi, name]]) => [k, [name, lo, hi]]))))])
+const layer = v.layer = ui(g2, p, { vxyOnly: ['vxyOnly 关磁极'], germPure: ['germPure 关感染'], divRem: ['divRem 甜甜圈边界'], planck: ['芝诺时间（鼠标扰动失效）'] })
+layer.planck.listen().onChange(t=>{v.jump=t}).onFinishChange(()=>{
+  seek = Math.max(0, Math.floor(v.jump)); const go = seek; history.replaceState(null, '', hashOf()); onhashchange(); if(!go) v.onauxclick()
+})
+layer.vxyOnly.onChange(only => { if(!only) spinUp() })
+gui.add(p, 'count', 100, 10000, 10).onFinishChange(v.onauxclick=e=>{
+  if(e?.button === 2) return // 右键松开也会触发 auxclick，不拦就会把刚撒好的矩形区冲成全屏
+  if(e) seek = 0; initPts(w,h); tx.x=tx.y=0
+}).name("UV tensor |1>");
+gui.add(p, 'hz', 0, 600, 1).name('⏱ 演化速度 步/秒 (0=暂停)');
+gui.add(p, 'mouseForce', -400, 400);
+gui.add(p, 'endEpoch').name('💣 False Vacuum (try winsize/中右键热寂)');
+const fxPick = gui.add(p, 'svgFx', {
+  "The Force": "",
+  "Micro显微镜": "url(#cellr-glow)",
+  "Hyper纠缠辉光": "url(#hyper-glow)",
+  "Slime粘菌放大镜": "url(#cell-glow)",
+  "Lenia惨白": "url(#pale-glow)",
+  "Glitch抖音": "url(#douyin-glow)",
+  "CSS暗场/高对比": "contrast(2.5) brightness(2.2) blur(2px)",
+  "Gray": "sepia(1)",
+}).onChange(v.applyFx=()=>{ // 三种辉光由 GPU 合成，其余仍是 CSS/SVG；空操作的 hue-rotate(0deg) 不挂，省一次全屏滤镜
+  v.style.filter = (gpu && FX_GPU[p.svgFx] ? '' : p.svgFx) + (p.svgFx1=='hue-rotate(0deg)' ? '' : p.svgFx1)
+});
+v.syncUI = () => {
+  pick.updateDisplay(); Object.values(layer).forEach(c => c.updateDisplay()); knobs.forEach(([key, cs]) => cs.forEach(c => c.show(key === p.rule).updateDisplay()))
+  fxPick.updateDisplay(); v.applyFx()
+}
+v.syncUI()
+g1.add(p, 'svgFx1').onChange(css=>{
+  v.applyFx()
+  if(/^ /.test(css))p.seed='(Jesus Knows)',R=Math.random
+  if(css=='D')ctrlD=''
+});
+g1.add(p, 'trail', 0,1)
+
+// 右键：矩形区完整重置
+v.oncontextmenu = e => { e.preventDefault(); p.endEpoch(); v.onmousemove(e); initPts(m.x,m.y); };
+v.onauxclick()
+{
+let actx, sfx;
+gui.add(p, 'osc').name('🔊 盖革计数器[sewq]').onChange(k => {
+    if(k && !sfx) actx = new AudioContext();
+    sfx=({e:'triangle', w:'sawtooth',q:'square'})[k.at(-1)] ?? 'sine'
+    if(actx) k ? actx.resume() : actx.suspend();
+});
+pwm=(hits, panX)=>{
+    if(hits>p.count*1.23) { if(v.isShiftDown) hits/=p.count*.3; else return; }
+    // 映射：碰撞越多，这一帧内生成的“水滴”颗粒就越密集 (最多限制5个防爆音)
+    let drops = Math.min(Math.ceil(hits / 5), 5);
+    let pan = (panX / hits / w + tx.x) * 2 - 1;
+
+    for (let i = 0; i < drops; i++) {
+        // 将声音随机打散在当前帧的 16ms 内，避免声波重叠变成电子嗡嗡声
+        let t = actx.currentTime + Math.random() * 0.016;
+
+        let o = actx.createOscillator(), g = actx.createGain(), p_ = actx.createStereoPanner();
+        o.type = sfx
+        o.frequency.value = 300 + Math.random() * 500 + hits * 2; // 碰撞越剧烈，音调微高
+        p_.pan.value = pan;
+
+        // 【核心魔法】ADSL loop：瞬间发声，然后以指数级极速衰减，形成“清脆感”
+        g.gain.setValueAtTime(0, t);
+        g.gain.linearRampToValueAtTime(0.1, t + 0.002);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.04); // 40毫秒内瞬间寂静 (Decay)
+
+        o.connect(p_).connect(g).connect(actx.destination);
+        o.start(t); o.stop(t + 0.05); // 发声后立刻销毁节点，释放内存
+    }
+}
+}
+
+// Ctrl+C / Ctrl+V：序列化整个宇宙，也可只写入hash（seed文本框）
+let e = top.seed.$input, e1 = layer.vxyOnly.$widget
+e.oncopy = e => {
+    if(getSelection().type=='Range')return;
+    e.clipboardData.setData('text/plain', JSON.stringify({h: location.hash, rule: p.rule, par: p[p.rule], genes, traits, krnl, krnl_tau: p.vxyOnly? null : krnl_tau, uv:fromGPU()}));
+    e.preventDefault(); v.snap();
+};
+
+e.onpaste = e => {
+    try {
+        let d = JSON.parse(e.clipboardData.getData('text')), putLife=p => ({...p, x: p.x + mSel.x, y: p.y + mSel.y});
+        if (d.uv || d.krnl) {
+            fromGPU(); seek = 0
+            krnl = d.krnl??krnl; if(!(krnl_tau=d.krnl_tau))v.angel()
+            if(d.krnl || d.h) { // 旧快照没有 rule/genes：按高斯环、由种子重建
+              p.rule = Object.hasOwn(RULES, d.rule ?? '') ? d.rule : 'gauss'; for(const k in p[p.rule]) if(Number.isFinite(d.par?.[k])) p[p.rule][k] = d.par[k]
+              useLayer()
+              if(d.genes && d.traits) { genes = d.genes; traits = d.traits }
+              v.syncUI()
+            }
+            if (d.h) { pts = d.uv??pts; history.replaceState(null, '', d.h); p.seed = d.h.slice(1).split('+')[0]; }
+            else { pts.push(...d.uv?.map(putLife)??[]); }
+            toGPU(); e.preventDefault();
+        } else alert('bad json')
+    } catch(err) {alert('CtrlL to seed, CtrlC to snapshot {h,krnls,uv}')}
+};
+v.reshape = () => { v.angel(); mkGenes() }
+v.snapPts = (m,r2)=>fromGPU().flatMap(p => (p.x - m.x)**2 + (p.y - m.y)**2 < r2 / (tx.k**2) ? [{...p, x: p.x - m.x, y: p.y - m.y}] : []);
+e1.insertAdjacentHTML('beforeEnd', `<button onclick="v.reshape()">.reshape()</button>`)
+
+let scrcat=((fv = document.createElement('canvas'), fx = fv.getContext('2d'))=>
+(c,m,size)=>{
+  fv.width = fv.height = size;
+
+  // 核心：从主画布 c 中，以鼠标屏幕坐标 m.sx/sy 为中心截取内容，确保鼠标点在截取区域的正中心
+  fx.drawImage(c,
+      m.sx - size/2, m.sy - size/2, size, size,
+      0, 0, size, size
+  );
+  return fv.toDataURL()
+})()
+
+// CPU 后备用的链表网格：格宽 ≥ 规则的截断半径，粒子就地更新后立刻换格，结果与全对全循环一致
+const mkGrid = () => {
+  const reach = Math.sqrt(RULES[p.rule].reach2(p[p.rule])), gx = Math.max(1, Math.floor(w/reach)), gy = Math.max(1, Math.floor(h/reach)), clamp = (t,n) => Math.max(0, Math.min(n-1, t|0))
+  const B = Array.from({length: gx*gy}, () => new Set()), at = q => clamp(q.x/w*gx,gx) + gx*clamp(q.y/h*gy,gy), out = []
+  const span = (c,n) => p.divRem ? (n<3 ? [...Array(n).keys()] : [(c+n-1)%n, c, (c+1)%n]) : [c-1,c,c+1].filter(i => i>=0 && i<n)
+  const xs = Array.from({length: gx}, (_,i) => span(i,gx)), ys = Array.from({length: gy}, (_,i) => span(i,gy))
+  for(let q of pts) B[at(q)].add(q)
+  return {at, near(c) { let n = 0; for(let j of ys[c/gx|0]) for(let i of xs[c%gx]) for(let q of B[i+gx*j]) out[n++] = q; out.length = n; return out },
+    move(q,c) { let d = at(q); if(d !== c) { B[c].delete(q); B[d].add(q) } }}
+}
+let cpuStep = quiet => {
+    let hits = 0, panX = 0;
+    const M = quiet ? {x:-999,y:-999} : m
+    const grid = mkGrid(), {js, reach2} = RULES[p.rule], R2 = reach2(p[p.rule]), fr = friction()
+    for (let p_ of pts) {
+        let fx = 0, fy = 0, sx = 0, sy = 0, tc = 0, ts = 0, turn = 0, num = 0, hx = Math.cos(p_.a), hy = Math.sin(p_.a), cell = grid.at(p_); // f=硬核+外力 s=社交 t=力矩
+        for (let q of grid.near(cell)) {
+            let dx = p_.x - q.x, dy = p_.y - q.y;
+            if(p.divRem) { dx -= Math.round(dx / w) * w; dy -= Math.round(dy / h) * h; } // 甜甜圈宇宙：边界条件的降噪-跨屏手拉手
+            let d2 = dx * dx + dy * dy, d, hit = d2 > 0 && d2 < 20;
+            if(d2 >= R2) continue;
+            d = Math.sqrt(d2) + 0.1
+            js.pair(d, d2, p_.c, q.c); let core = K3[0], soc = K3[1], who = K3[2]
+            if(!p.germPure) { // 感染：贴身者改写 C，社交力取两重身份的平均
+              if(hit) p_.C = q.c;
+              js.pair(d, d2, p_.C, q.c); soc = (soc + K3[1]) * 0.5; who = (who + K3[2]) * 0.5
+            }
+            if(p.osc && hit) { hits+=1, panX += p_.x; }
+            if(!p.vxyOnly && js.pose) {
+              if(d2 > 0) { js.pose(d, p_.c, q.c, -(dx*hx + dy*hy) / d, (hy*dx - hx*dy) / d, Math.sin(q.a - p_.a), Math.cos(q.a - p_.a)); sx += hx * K3[0] - hy * K3[2]; sy += hy * K3[0] + hx * K3[2]; turn += K3[1] }
+            } else if(!p.vxyOnly){
+              let r = Math.atan2(dy, dx), r0=krnl_tau[p_.c][q.c];
+
+              // 磁性耦合：首尾相连，dipole 为正 (增强引力)；如果肩并肩，dipole 为负 (转为斥力) 1 + dipole 决定了磁极的放大效应
+              soc *= 1 + Math.cos(p_.a - r -r0) * Math.cos(q.a - r +r0) * 1.5;
+
+              // 粒子会被迫向受力的方向偏转自旋角度，不再是各向同性 (Isotropy 2~5%)同色流沙，而是拼装成了坚硬的【大分子骨架】。
+              let t = Math.sin(r - p_.a +r0); tc += t * core; ts += t * soc;
+            }
+            fx += (dx / d) * core; fy += (dy / d) * core; sx += (dx / d) * soc; sy += (dy / d) * soc; if(d2 > 0) num += who
+        }
+        let cw = js.crowd(num), lg = js.lag(p_.c); sx *= cw; sy *= cw
+        if(!p.vxyOnly) p_.va += (tc + ts * cw) * 0.03 + turn * cw
+        if(lg > 1) { sx = p_.mx = pmix(p_.mx || 0, sx, 1/lg); sy = p_.my = pmix(p_.my || 0, sy, 1/lg) }
+let mx = p_.x - M.x, my = p_.y - M.y, free = 1;
+if(js.touch && M.x !== -999) { // 规则自带手势：替换默认的风力与神迹
+  let d = Math.sqrt(mx * mx + my * my) + .1; js.touch(d, p_.c, !quiet && v.isShiftDown ? 1 : 0, p.mouseForce / -50)
+  let [push, spin, keep] = K3; free = keep; sx = sx * keep + (mx * push - my * spin) / d; sy = sy * keep + (my * push + mx * spin) / d
+}
+fx += sx; fy += sy
+if(js.swim && !p.vxyOnly) { js.swim(p_.c, hx * p_.vy - hy * p_.vx); fx += hx * K3[0] * free; fy += hy * K3[0] * free; p_.va += K3[1] }
+let md2 = mx * mx + my * my + 100;
+if(!js.touch) fx += (mx / md2) * p.mouseForce;
+
+// 【神迹判定】：鼠标所在位置变为“奇点”，打破第四面墙！
+if (!js.touch && !quiet && v.isShiftDown) {
+    let dx = p_.x - M.x, dy = p_.y - M.y;
+    let d2 = dx * dx + dy * dy;
+
+    // 只有在神迹半径 (例如 40000，即距离 200) 内的生命受到影响
+    if (d2 < Math.abs(p.mouseForce*200)) {
+        let d = Math.sqrt(d2) + 0.1;
+        // 1. 绝对吸引：无视原有规则，施加极强的向心力
+        let divineForce = -500 / d;
+        fx += (dx / d) * divineForce;
+        fy += (dy / d) * divineForce;
+
+        // 2. 熵减冷却：强行剥夺动能，建立秩序
+        p_.vx *= 0.05;
+        p_.vy *= 0.05;
+        p_.C=p_.c
+    }
+}
+
+        p_.vx = (p_.vx + fx) * fr; p_.vy = (p_.vy + fy) * fr;
+        if(!p.vxyOnly) {p_.a += p_.va; p_.va *= fr; }
+        if(p.divRem) { p_.x = (p_.x + p_.vx + w) % w; p_.y = (p_.y + p_.vy + h) % h; } else {
+          p_.x += p_.vx; p_.y += p_.vy;
+          // 培养皿宇宙：撞墙反弹 + 强制坐标修正 (防止粘连)
+          if (p_.x < 0 || p_.x > w) { p_.vx *= -1; p_.x = p_.x < 0 ? 0 : w; }
+          if (p_.y < 0 || p_.y > h) { p_.vy *= -1; p_.y = p_.y < 0 ? 0 : h; }
+        }
+
+        grid.move(p_, cell)
+    }
+    if(p.osc) pwm(hits, panX)
+}
+let cpuDraw = (back, fade) => {
+    x.resetTransform(); // 重置变换，先画背景
+    if(!'bad boy'){
+      x.fillStyle = 'rgba(0,0,0,0.3)'; x.fillRect(0, 0, w, h);
+      x.save(); //<v “相机”坐标系
+      x.translate(view.x, view.y); x.scale(tx.k, tx.k);
+    } else {
+      x.globalCompositeOperation = 'destination-out';
+      if(fade < 1) { x.fillStyle = `rgba(0,0,0,${1-fade})`; x.fillRect(0, 0, w, h); }
+      x.setTransform(tx.k, 0, 0, tx.k, tx.x, tx.y);
+      x.globalCompositeOperation = 'source-over';
+    }
+    for (let p_ of pts) {
+        let X = p_.x - p_.vx*back, Y = p_.y - p_.vy*back;
+        if(p.vxyOnly) { x.fillStyle = _4fg[p_.c]; x.fillRect(X, Y, 3, 3); }
+        else {
+          // 现在的量子有自旋角度
+          x.beginPath();
+          x.moveTo(X, Y);
+          // 画一条长为 6 的线段，代表磁极的 N 极指向
+          x.lineTo(X + Math.cos(p_.a) * 5, Y + Math.sin(p_.a) * 5);
+          x.strokeStyle = _4fg[p_.c];
+          x.stroke();
+        }
+    }
+    //x.restore();
+}
+// 演化按 p.hz 固定步长推进，与刷新率无关；两步之间用 pos - vel*back 插值，高刷屏依旧顺滑
+let last = 0, acc = 0, fadeMs = 0
+let epoch = now => {
+    requestAnimationFrame(epoch)
+    if(gpu && !gpu.ready) return // GPU 还没消化完，时间留到下一帧结算
+    const dt = Math.min(100, now - (last || now)), quiet = seek > p.planck; last = now
+    let n = 0
+    if(quiet) { n = seek - p.planck; acc = 0 } else { seek = 0; acc += dt * p.hz / 1000; n = Math.floor(acc); acc -= n }
+    fadeMs += dt
+    const back = quiet ? 0 : 1 - acc
+    if(gpu) {
+      n = Math.min(n, gpu.burst); gpu.frame(n, back, p.trail ** (fadeMs * .06), quiet); fadeMs = 0
+    } else {
+      const t0 = performance.now(); let k = 0
+      while(k < n && (k === 0 || performance.now() - t0 < 20)) { cpuStep(quiet); k++ }
+      n = k
+      // 2D 画布只有 8bit，衰减攒够一个 60Hz 帧再做，免得留残影
+      const f = fadeMs > 15 ? p.trail ** (fadeMs * .06) : 1; if(f < 1 || fadeMs > 15) fadeMs = 0
+      cpuDraw(back, f)
+    }
+    p.planck += n
+    if(v.shot) { favicon.href = scrcat(c, v.shot, 64); v.shot = null } // WebGPU 画布只在提交的同一任务内可读，所以截图放在帧尾
+}
+gpu = await initGPU().catch(e => (console.error(e), null))
+if(!gpu) x = c.getContext('2d')
+v.applyFx()
+requestAnimationFrame(epoch);
+</script>
+
+<script type="module">// 相机动了，需要反向更新你的世界坐标 m.x, m.y
+import { zoom } from 'https://esm.sh/d3-zoom@3?bundle';
+import { select } from 'https://esm.sh/d3-selection@3?bundle';
+
+let {v,m}=window, zoomer = zoom()
+  .scaleExtent([0.1, 10]) // 限制缩放倍数
+  .on("zoom", (e) => {window.tx = e.transform});
+v.updateMouse = (sx, sy) => {
+    m.sx = sx; m.sy = sy;
+    [m.x, m.y] = tx.invert([sx, sy])
+};
+select(v).call(zoomer);
+
+//ctrlD
+window.onkeydown=e=>{
+  // 1024 即 (64/2)^2，确保抓取范围刚好是 Favicon 那个方框的内切圆
+  if (e.ctrlKey && e.key.toLowerCase() === 'd'){v.snap(); let uv=v.snapPts(mSel,32**2); if (uv.length) navigator.clipboard.writeText(JSON.stringify({uv})) }
+}
+v.snap=()=>{
+  v.freeze=performance.now()+2500
+  v.animate([{ filter: 'brightness(5)'},{ filter: 'brightness(1)'}], {duration:400,timingFunction:'cubic-bezier(0.22, 1, 0.3, 1)'})
+}
+</script>
+
+<svg hidden>
+  <defs>
+    <filter id="cell-glow">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="2" result="blur" />
+      <feColorMatrix in="blur" mode="matrix"
+                     values="1 0 0 0 0
+                             0 1 0 0 0
+                             0 0 1 0 0
+                             0 0 0 12 -4" result="goo" />
+      <feComposite in="SourceGraphic" in2="goo" operator="atop" />
+    </filter>
+
+
+    <filter id="hyper-glow">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="4" result="blur" />
+      <feComponentTransfer in="blur">
+        <feFuncA type="linear" slope="2.9" />
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+
+    <filter id="pale-glow">
+      <feColorMatrix type="matrix"
+                     values="1 0 0 0 0
+                             0 0 0 0 0
+                             0 0 0 0 0
+                             0 0 0 1 0" in="SourceGraphic" result="grayscale" />
+
+      <feGaussianBlur stdDeviation="1" in="grayscale" result="blur" />
+
+      <feConvolveMatrix order="3 3" kernelMatrix="-1 -.5 0
+                                                    -1  0 1
+                                                     0  1 1" divisor="1" bias="0.3" in="blur" result="emboss" />
+
+    </filter>
+
+
+    <filter id="douyin-glow">
+      <feOffset in="SourceGraphic" dx="-4" dy="0" result="red-shift" />
+      <feColorMatrix in="red-shift" type="matrix"
+                     values="1 0 0 0 0
+                             0 0 0 0 0
+                             0 0 0 0 0
+                             0 0 0 1 0" result="red-only" />
+
+      <feOffset in="SourceGraphic" dx="4" dy="0" result="cyan-shift" />
+      <feColorMatrix in="cyan-shift" type="matrix"
+                     values="0 0 0 0 0
+                             0 1 0 0 0
+                             0 0 1 0 0
+                             0 0 0 1 0" result="cyan-only" />
+
+      <feBlend in="red-only" in2="cyan-only" mode="screen" />
+    </filter>
+
+    <filter id="cellr-glow">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="3" result="blur" />
+      <feColorMatrix in="blur" mode="matrix"
+                     values="1 0 0 0 0
+                             0 1 0 0 0
+                             0 0 1 0 0
+                             0 0 0 18 -8" result="goo" />
+      <feComposite in="SourceGraphic" in2="goo" operator="atop" result="goo-shape" />
+
+      <feTurbulence type="fractalNoise" baseFrequency="0.1 0.1" numOctaves="2" seed="1" result="noise" />
+      <feComposite in="noise" in2="SourceGraphic" operator="in" result="noise-mask" />
+
+      <feColorMatrix in="SourceGraphic" values="1 0 0 0 0
+                                                  0 0 0 0 0
+                                                  1 0 1 0 0
+                                                  0 0 0 1 0" result="color1" />
+      <feGaussianBlur in="color1" stdDeviation="4" result="glow1" />
+
+      <feColorMatrix in="SourceGraphic" values="0 1 1 0 0
+                                                  1 0 1 0 0
+                                                  1 1 0 0 0
+                                                  0 0 0 1 0" result="color2" />
+      <feGaussianBlur in="color2" stdDeviation="4" result="glow2" />
+
+      <feComposite in="glow2" in2="noise-mask" operator="in" result="glow2-masked" />
+      <feComposite in="glow1" in2="glow2-masked" operator="xor" result="pingpong-mixed" />
+
+      <feMerge>
+        <feMergeNode in="goo-shape" />
+        <feMergeNode in="pingpong-mixed" />
+      </feMerge>
+    </filter>
+
+  </defs>
+</svg>
+
+</body>

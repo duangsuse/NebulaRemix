@@ -109,7 +109,9 @@ g1.add(p, 'repulsion', 0, 50).name("cell意识形态");
 g1.add(p, 'ruleMult', 0.1, 5).name("4x4pairs兽核的痛感");
 
 'planck divRem germPure vxyOnly'.split(' ').map(k=>g2.add(p, k))[0].name("芝诺时间（鼠标扰动失效）").listen().onChange(t=>{})
-gui.add(p, 'count', 100, 2000, 10).onFinishChange(v.onauxclick=()=>{initPts(w,h);tx.x=tx.y=0}).name("UV tensor |1>");
+const resetPts = () => {initPts(w,h);tx.x=tx.y=0};
+v.onauxclick = e => { if(e.button === 1) resetPts(); }; // 右键松开也会触发 auxclick
+gui.add(p, 'count', 100, 2000, 10).onFinishChange(resetPts).name("UV tensor |1>");
 gui.add(p, 'mouseForce', -400, 400);
 gui.add(p, 'endEpoch').name('💣 False Vacuum (try winsize/中右键热寂)');
 gui.add(p, 'svgFx', {
@@ -131,7 +133,7 @@ g1.add(p, 'trail', 0,1)
 
 // 右键：矩形区完整重置
 v.oncontextmenu = e => { e.preventDefault(); p.endEpoch(); v.onmousemove(e); initPts(m.x,m.y); };
-v.onauxclick()
+resetPts();
 {
 let actx, sfx;
 gui.add(p, 'osc').name('🔊 盖革计数器[sewq]').onChange(k => {

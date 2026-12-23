@@ -10,8 +10,8 @@ more retro-goods like Phase Beam、Bubble、Nexus、Water Ripple、Grass can be 
 
 ## Gallery
 
-- [🧬c_life](./c_life.html)
-- [🦢 Boids](./my_boids.htm)
+- [🧬c_life](./c_life.html) : [Lenia BUGS!](https://chakazul.github.io/Lenia/JavaScript/Lenia.html) ([+500more](https://www.emergentmind.com/visualizations/lenia)), [IsoNCA emoji!](https://google-research.github.io/self-organising-systems/isonca/)
+- [🦢 Boids](./my_boids.htm) : [SLIME!](github.com/skulitom/primordia) [(jp ver)](https://tanishmakadia.com/projects/slime-simulation), [3D PLife (with hash-bins viz)!](https://ijustcreate.github.io/emergent-complexity/)
 - [💧 Liquid Glass](./c_glass.htm), try Damp=.99, Brush large
 
 normal phys(**gravity sensors supported!**):
@@ -113,6 +113,28 @@ try: #.: ipy -i
 except:
   for iTime in (x/100 for x in range(0, 600)): drawBW(heart); time.sleep(1/60)
 ```
+
+## extra CG-blogs
+
+https://thebookofshaders.com/04/?lan=ch
+https://imadrahmoune.com/raymarching-explained-interactively/ - [iq sdf](iquilezles.org/articles/distfunctions/)
+https://ciechanow.ski/lights-and-shadows/
+
+https://lettier.github.io/3d-game-shaders-for-beginners/screen-space-reflection.html
+https://www.adriancourreges.com/blog/2020/12/29/graphics-studies-compilation/#:~:text=Minecraft%20RTX
+
+btw. try sandboxel https://studio.sandspiel.club/post/3991 (Now on CurseForge)
+
+mo:
+
+https://traverse.nl/blog/what-is-a-tensor/
+https://fabiensanglard.net/quake2/quake2_software_renderer.php
+
+看来即便是这么多，也很难实现主流游戏CG覆盖的可视化博客，甚至就连显眼视效特效的 before&after (Reel) 都不完整。更别说米哈游、库洛级别的知识了
+
+库洛（基于魔改 UE4/UE5）和米哈游（深度定制 Unity SRP）的很多关键视效——就和GL/WebKit/微电子，甚至“仅仅是” Live2D/VRChat 一样，属于【无人之境】的闭源。 如果你不关注行业顶尖，甚至连【软件树缺了这一块】都无法察觉
+
+**不要说《可探索编程》《可学习编程》级别的科普创作了（连vibed lab都没有）， 就连照本宣科的资料甚至PDF都找不到。**
 
 ### FBm
 

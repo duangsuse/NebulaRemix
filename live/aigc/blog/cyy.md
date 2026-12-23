@@ -309,7 +309,7 @@ kern {
 
 **我已经厌倦了【保留字军备竞赛】，这是在为尚未出现的语境假扮上帝，我也不想随便添加mixfix等乱改语言规范的宏魔法，并以为自己会的hack比别人多。**
 
-cyy的块语法和UFCS已经够“乱”了，变成Perl或 Ruby do 那样？只会成就Smalltalk的第二次失败。
+cyy的块语法和 UNIX-UFCS 已经够“乱”了，变成Perl或 Ruby do 那样？只会成就Smalltalk的第二次失败。
 
 我选择允许 \`keyword\` 成为slot的名字，并且只保留人类可记的十几字顺口溜。在我认为的【所有应用场景】下，它们像CSS一样有效。但我不是仓颉…… 幸运的是，文字本来就是像 “以为” “不如” “非但”，无意义便是意义。
 
@@ -593,24 +593,45 @@ LUCID-MeowDict 是用于跨语言/跨平台开发的心智模型写法测试，�
 - I: 生产力模板。H5的声明式forif，考核响应式集合和FLIP动画、防抖
 - D: 考核文件/文件夹递归处理的便利性，以及多线程AtomicInt规约的难度
 
-- lambda tuple recursion query combinator json_python_Regex function_FnHo
-- event_closure handler parser sockets hashToken
+## 妙妙词典-计科
+
+- lambda tuple/enum/query recursion/Residual combinator+postMessage/enum json_python_Regex
+- event_closure handler parser/serializer/sockets hashToken function_FnHo
 - deque async coro-utine Cookie Context echo Channel
 - macro Interpreter compiler-VM union_insect
 
 
-1. 函数式：栏目答 它剖 蕊括深 馈睿 控伴同 择深_徘深_正择 仿行_候数(Holes Observer)
-1. 面向事件：一问特_括需饵 喊夺饵 爬撕饵-串读串写 授齐易-管道配对 海稀通证
+1. 函数式：栏目答 它剖/仪目/馈睿 蕊括深/蕊式钓 控伴同+消息传递/仪目 择深_徘深_正则择取
+1. 面向事件：一问特_括需饵 喊夺饵 爬撕饵-串读串写 饲睿饵-堆上图转调用栈 授齐易-管道配对 海稀通证 仿行_候数(Holes & Observers)
 1. IO密集型：待客 偶醒刻 叩如探-回调链表 窟启 控态事 挨口-逐行挨端口 迁篓
-1. 通用执行层：码可揉 硬特匹蕊特 勘木排而-微迈细硬  有联_应塞类型
-1. 多页面Web： 画架嵌入-iframe 疲架可撕-PJAX 矮架可撕-AJAX 落靠-locale(LC_ALL)
-1. 特殊的App：串塞-Transaction 瀑息-Push 位可投-Vector 纯函数-可复现 分页 转圈重试 输入防抖 Sync-新客（新客户端）
+1. 通用执行层：码可揉 硬态匹蕊特 勘木排而-微迈细硬  有联_应塞类型 (Rust enum=union 仪目皆有联)
+1. 多页面Web， 画架嵌入-iframe 疲架可撕-PJAX 矮架可撕-AJAX 落靠-locale(LC_ALL)
+1. 特殊的App，串塞-Transaction 瀑息-Push 位可投-Vector 纯函数-可复现 分页 转圈重试 输入防抖 Sync-新客（新客户端）
+
+【音意同译】。不是在零散地攒词，而是真的按 **“语言范式 → 运行时活进程的动态”** 的系统骨架，在建这座词典！
 
 确实如此，
 
 - 算法的类型可以区分四个维度：`IO密集 交互密集 协处理器密集 文件管道密集` （IO密集本质上是pid/上文频繁yield后才能跑下去）
 - 人机交互同样是四个维度：`触屏 横屏 无屏 无盘`，无屏往往看并发，无盘看成本。 这些软件都可理解为【截图录屏文件夹】
 - 硬件配置以五个维度衡量：`单线 超线 缓存 存储 散热`，服务器最需要可持续散热
+
+# 以一个词为例
+
+> Residual (蕊式钓)为什么看起来越来越重要
+
+y=x+F(x); 想知道第 3 个滤镜的钮咋拧(F x)，得看后面 97 个滤镜之后图咋变(x)。100层链式结构【有图无钮】，不好变！
+
+DNN最原始的形态（纯点乘 + 激活函数连乘），就像不许写 b=a+a; c=a+b ，非要嵌套 a+(a+a) 重读两次还不准你叫c，是链结构，这种图梯度消失！ 因此今天，一键前景物提取的U2Net、SOTA的语言和画家，都保留了多尺度残差骨架，sd就像你是先把“人物蒙版”摘出来，然后抠发丝；U2的任务反过来。
+
+残差是“滤镜流”的主干：某一层收到的梯度强度，大致取决于它到 loss 的最短路径，应当整条读出、写回。没学到默认啥都不改(Fx=0)，多尺度时每个尺度各享有一根主干，某一层 “把人物嘴角提亮一点点” 不必先学画整图。
+
+我的比喻并不严谨，给了学生自己找茬的 “彩蛋”(梯度/药引/蕊式钓)。但，如果完全不在乎可操作性+人类可探索，编程语言就是另一种LLM可写的汇编。现在ML世界的资料是在反向优化，就像把js的json删掉换成数学证明等效的 java class，完全不懂知识凭什么可被称为知识。
+
+y=x+F(x); F是学生，F(x)是实现，x是动机和意图。实现放code，意图放blog，至于那个不知所谓的y，不必瞎凑字数，业界还没有统一的(+)供人瞻仰。
+
+专业知识能反过来优化你自己的认知吗，“机器学习”专家？ Does "we" run backwards?
+
 
 “儿童编程环境” 目标并不是简化，而是让人体验MC一样的创作欲。设计本就是人类的天性！
 
